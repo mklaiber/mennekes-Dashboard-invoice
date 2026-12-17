@@ -22,6 +22,8 @@ const connectorState = require('../repositories/connectorStateRepository');
 const cardLearning = require('../repositories/cardLearningRepository');
 const MennekesClient = require('../services/mennekesClient');
 const { enrichWithIdentity } = require('../services/liveFeed');
+const powerSamples = require('../repositories/powerSampleRepository');
+const haStats = require('../services/haStats');
 
 /**
  * @param {{liveFeed: import('../services/liveFeed')}} deps
@@ -79,8 +81,24 @@ function createIngestRouter({ liveFeed }) {
     // lange bevor der abgeschlossene Vorgang eintrifft.
     if (state.rfid) cardLearning.tryCapture(state.rfid);
 
+    // Verlauf fuer die Ladekurve (gedrosselt, nur waehrend geladen wird).
+    try {
+      powerSamples.record(state);
+    } catch (error) {
+      logger.warn(`Messwert nicht abgelegt: ${error.message}`);
+    }
+
     // Direkt an alle offenen Dashboards weiterreichen.
     liveFeed.publish(state);
+
+    // Monatskennzahlen fuer Home Assistant. Fehlt die Berechnung, geht der
+    // Status trotzdem durch - die Sensoren zeigen dann nur keine Summen.
+    let stats = {};
+    try {
+      stats = await haStats.compute();
+    } catch (error) {
+      logger.warn(`Kennzahlen fuer Home Assistant nicht berechnet: ${error.message}`);
+    }
 
     // Der normalisierte Zustand geht in der Antwort zurück, damit der
     // Connector ihn unverändert an Home Assistant weiterreichen kann (siehe
@@ -88,7 +106,7 @@ function createIngestRouter({ liveFeed }) {
     // Wallbox-Rohdaten - Statuscodes, Watt-vs-kW, RFID-Zuordnung - genau eine
     // Stelle: hier. Der Connector müsste sie sonst ein zweites Mal nachbauen,
     // und beide Stände liefen über kurz oder lang auseinander.
-    res.json({ ok: true, subscribers: liveFeed.subscriberCount, normalized: state });
+    res.json({ ok: true, subscribers: liveFeed.subscriberCount, normalized: { ...state, ...stats } });
   }));
 
   /**

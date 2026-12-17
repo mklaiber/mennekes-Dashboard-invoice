@@ -140,6 +140,125 @@ function entityDefinitions() {
       },
     },
     {
+      objectId: 'month_energy',
+      component: 'sensor',
+      config: {
+        name: 'Energie (Monat)',
+        device_class: 'energy',
+        unit_of_measurement: 'kWh',
+        // Beginnt mit jedem Monat bei 0: Home Assistant wertet den Sprung nach
+        // unten als Zaehler-Reset.
+        state_class: 'total_increasing',
+        icon: 'mdi:calendar-month',
+        value_template: '{{ value_json.monthEnergyKwh | default(none) }}',
+      },
+    },
+    {
+      objectId: 'month_cost',
+      component: 'sensor',
+      config: {
+        name: 'Erstattung (Monat)',
+        unit_of_measurement: 'EUR',
+        icon: 'mdi:cash',
+        value_template: '{{ value_json.monthCost | default(none) }}',
+      },
+    },
+    {
+      objectId: 'month_sessions',
+      component: 'sensor',
+      config: {
+        name: 'Ladevorgänge (Monat)',
+        state_class: 'total_increasing',
+        icon: 'mdi:counter',
+        value_template: '{{ value_json.monthSessions | default(none) }}',
+      },
+    },
+    {
+      objectId: 'previous_month_energy',
+      component: 'sensor',
+      config: {
+        name: 'Energie (Vormonat)',
+        device_class: 'energy',
+        unit_of_measurement: 'kWh',
+        icon: 'mdi:calendar-arrow-left',
+        value_template: '{{ value_json.previousMonthEnergyKwh | default(none) }}',
+      },
+    },
+    {
+      objectId: 'previous_month_cost',
+      component: 'sensor',
+      config: {
+        name: 'Erstattung (Vormonat)',
+        unit_of_measurement: 'EUR',
+        icon: 'mdi:cash-clock',
+        value_template: '{{ value_json.previousMonthCost | default(none) }}',
+      },
+    },
+    {
+      objectId: 'last_session_energy',
+      component: 'sensor',
+      config: {
+        name: 'Letzter Vorgang: Energie',
+        device_class: 'energy',
+        unit_of_measurement: 'kWh',
+        icon: 'mdi:ev-plug-type2',
+        value_template: '{{ value_json.lastSessionEnergyKwh | default(none) }}',
+      },
+    },
+    {
+      objectId: 'last_session_cost',
+      component: 'sensor',
+      config: {
+        name: 'Letzter Vorgang: Erstattung',
+        unit_of_measurement: 'EUR',
+        icon: 'mdi:cash',
+        value_template: '{{ value_json.lastSessionCost | default(none) }}',
+      },
+    },
+    {
+      objectId: 'last_session_duration',
+      component: 'sensor',
+      config: {
+        name: 'Letzter Vorgang: Dauer',
+        device_class: 'duration',
+        unit_of_measurement: 'min',
+        icon: 'mdi:timer-outline',
+        value_template: '{{ value_json.lastSessionDurationMin | default(none) }}',
+      },
+    },
+    {
+      objectId: 'last_session_end',
+      component: 'sensor',
+      config: {
+        name: 'Letzter Vorgang: Ende',
+        device_class: 'timestamp',
+        icon: 'mdi:clock-end',
+        value_template: '{{ value_json.lastSessionEnd | default(none) }}',
+      },
+    },
+    {
+      objectId: 'last_session_card',
+      component: 'sensor',
+      config: {
+        name: 'Letzter Vorgang: Ladekarte',
+        icon: 'mdi:card-account-details-outline',
+        value_template: '{{ value_json.lastSessionCard | default(none) }}',
+      },
+    },
+    {
+      objectId: 'unknown_card',
+      component: 'binary_sensor',
+      config: {
+        name: 'Unbekannte Karte',
+        device_class: 'problem',
+        entity_category: 'diagnostic',
+        payload_on: 'true',
+        payload_off: 'false',
+        // Laedt jemand mit einer Karte, die keinem Fahrzeug zugeordnet ist.
+        value_template: "{{ 'true' if value_json.rfidRaw and not value_json.rfidName else 'false' }}",
+      },
+    },
+    {
       objectId: 'last_update',
       component: 'sensor',
       config: {

@@ -38,7 +38,7 @@ SQLite-Datei. Die Oberfläche folgt Material Design 3 und kommt ohne CDN aus.
 
 | Bereich | Umsetzung |
 |---|---|
-| **Live-Dashboard** | Ladeleistung (kW), Status, aktive RFID-Karte, Strom, Spannung, Zählerstand, Leistungsverlauf – per Server-Sent Events in Echtzeit |
+| **Live-Dashboard** | Ladeleistung (kW), Status, aktive RFID-Karte, Strom, Spannung, Zählerstand, Leistungsverlauf – per Server-Sent Events in Echtzeit. Die Abrechnungsvorschau startet mit dem laufenden Monat, zeigt Energie je Tag und je Ladevorgang eine **Ladekurve** (Leistung über die Zeit, Messwerte etwa alle 30 s, erst ab diesem Update) |
 | **Oberfläche** | Material Design 3, selbst gehostet (kein CDN), helles und dunkles Schema mit Umschalter |
 | **Benutzer** | Anmeldung mit Sitzungs-Cookie, Rollen (Administrator / Betrachter), Kontosperre, erzwungener Passwortwechsel, Protokoll |
 | **Datenhaltung** | SQLite: Konten, Sitzungen, Einstellungen, RFID-Zuordnung, Protokoll, Laufhistorie |

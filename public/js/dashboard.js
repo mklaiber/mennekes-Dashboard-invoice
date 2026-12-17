@@ -213,8 +213,9 @@
       return '<option value="' + option.year + '-' + option.month + '">' + option.label + '</option>';
     }).join('');
 
-    // Vormonat vorauswählen - das ist der typische Abrechnungsfall.
-    select.selectedIndex = Math.min(1, options.length - 1);
+    // Der laufende Monat steht vorn und ist vorausgewählt; der Vormonat (der
+    // typische Abrechnungsfall) ist ein Klick entfernt.
+    select.selectedIndex = 0;
   }
 
   function escapeHtml(value) {
@@ -264,9 +265,174 @@
           + '</tr>';
       }).join('');
 
+    renderDailyChart(report);
+    renderSessions(report);
+
     $('report-loading').classList.add('hidden');
     $('report-content').classList.remove('hidden');
   }
+
+  /* ------------------------------------------------------------ Diagramme */
+
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var TEXT = 'fill="var(--md-on-surface-variant)" font-size="11"';
+
+  /** Rundet die Achsenobergrenze auf einen runden Wert (1, 2, 5 x 10^n). */
+  function niceMax(value) {
+    if (!(value > 0)) return 1;
+    var exp = Math.pow(10, Math.floor(Math.log10(value)));
+    var f = value / exp;
+    var nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+    return nice * exp;
+  }
+
+  function svgWrap(width, height, label, inner) {
+    return '<svg xmlns="' + SVG_NS + '" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="'
+      + escapeHtml(label) + '" style="width:100%;height:auto;display:block">' + inner + '</svg>';
+  }
+
+  /** Energie je Tag des gewählten Monats als Säulen. */
+  function renderDailyChart(report) {
+    var box = $('daily-chart');
+    if (!box) return;
+
+    var year = report.period.year;
+    var month = report.period.month;
+    var days = new Date(year, month, 0).getDate();
+    var perDay = [];
+    for (var d = 1; d <= days; d += 1) perDay.push(0);
+    (report.rows || []).forEach(function (row) {
+      var day = parseInt(String(row.isoDate).slice(8, 10), 10);
+      if (day >= 1 && day <= days) perDay[day - 1] += row.energyKwh;
+    });
+
+    var max = niceMax(Math.max.apply(null, perDay));
+    var W = 720; var H = 200; var L = 40; var R = 8; var T = 10; var B = 24;
+    var plotW = W - L - R; var plotH = H - T - B;
+    var slot = plotW / days;
+    var inner = '';
+
+    [0, 0.5, 1].forEach(function (f) {
+      var y = T + plotH - f * plotH;
+      inner += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y
+        + '" stroke="var(--md-outline-variant)" stroke-width="1"/>'
+        + '<text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end" ' + TEXT + '>'
+        + numberFmt(max * f, max < 10 ? 1 : 0) + '</text>';
+    });
+
+    perDay.forEach(function (kwh, i) {
+      var h = (kwh / max) * plotH;
+      var x = L + i * slot + slot * 0.15;
+      var w = slot * 0.7;
+      if (kwh > 0) {
+        inner += '<rect x="' + x.toFixed(1) + '" y="' + (T + plotH - h).toFixed(1) + '" width="' + w.toFixed(1)
+          + '" height="' + h.toFixed(1) + '" rx="2" fill="var(--md-primary)"><title>'
+          + (i + 1) + '. ' + numberFmt(kwh, 2) + ' kWh</title></rect>';
+      }
+      if (i === 0 || (i + 1) % 5 === 0) {
+        inner += '<text x="' + (L + i * slot + slot / 2).toFixed(1) + '" y="' + (H - 6)
+          + '" text-anchor="middle" ' + TEXT + '>' + (i + 1) + '</text>';
+      }
+    });
+
+    box.innerHTML = svgWrap(W, H, 'Energie je Tag in kWh', inner);
+  }
+
+  /** Leistung über die Zeit eines Vorgangs als Fläche mit Linie. */
+  function renderCurve(box, curve) {
+    var points = curve.points || [];
+    if (points.length < 2) {
+      box.innerHTML = '<p class="md-body-m md-on-surface-variant" style="margin:24px 0;text-align:center">'
+        + 'Für diesen Vorgang liegen keine Messwerte vor. Die Aufzeichnung läuft erst seit dem Update; '
+        + 'ältere und sehr kurze Vorgänge haben keine Kurve.</p>';
+      return;
+    }
+
+    var total = Math.max(points[points.length - 1].t, 60);
+    var maxKw = niceMax(Math.max.apply(null, points.map(function (p) { return p.kw; })));
+    var W = 720; var H = 260; var L = 44; var R = 12; var T = 12; var B = 28;
+    var plotW = W - L - R; var plotH = H - T - B;
+    var x = function (t) { return L + (t / total) * plotW; };
+    var y = function (kw) { return T + plotH - (kw / maxKw) * plotH; };
+
+    var inner = '';
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (f) {
+      var gy = T + plotH - f * plotH;
+      inner += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy
+        + '" stroke="var(--md-outline-variant)" stroke-width="1"/>'
+        + '<text x="' + (L - 6) + '" y="' + (gy + 4) + '" text-anchor="end" ' + TEXT + '>'
+        + numberFmt(maxKw * f, maxKw < 10 ? 1 : 0) + ' kW</text>';
+    });
+
+    // Zeitachse: etwa fünf Marken, in vollen Minuten, Viertel-, halben oder ganzen Stunden.
+    var steps = [60, 300, 600, 900, 1800, 3600, 7200, 14400];
+    var step = steps.filter(function (st) { return total / st <= 6; })[0] || 14400;
+    for (var t = 0; t <= total; t += step) {
+      var label = step < 3600
+        ? Math.round(t / 60) + ' min'
+        : Math.floor(t / 3600) + ':' + ('0' + Math.round((t % 3600) / 60)).slice(-2) + ' h';
+      inner += '<text x="' + x(t).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" ' + TEXT + '>' + label + '</text>';
+    }
+
+    var line = points.map(function (p, i) {
+      return (i === 0 ? 'M' : 'L') + x(p.t).toFixed(1) + ' ' + y(p.kw).toFixed(1);
+    }).join(' ');
+    var area = line + ' L' + x(points[points.length - 1].t).toFixed(1) + ' ' + (T + plotH)
+      + ' L' + x(points[0].t).toFixed(1) + ' ' + (T + plotH) + ' Z';
+
+    inner += '<path d="' + area + '" fill="var(--md-primary)" fill-opacity=".18"/>'
+      + '<path d="' + line + '" fill="none" stroke="var(--md-primary)" stroke-width="2"'
+      + ' stroke-linejoin="round" stroke-linecap="round"/>';
+
+    box.innerHTML = svgWrap(W, H, 'Ladekurve: Leistung in kW über die Zeit', inner);
+  }
+
+  /* ------------------------------------------------- Vorgänge und Ladekurve */
+
+  function renderSessions(report) {
+    var body = $('session-rows');
+    if (!body) return;
+    var rows = (report.rows || []).slice().reverse();
+    body.innerHTML = rows.length === 0
+      ? '<tr><td colspan="5" style="text-align:center;padding:24px 16px" class="md-on-surface-variant">'
+        + 'Keine Ladevorgänge.</td></tr>'
+      : rows.map(function (row) {
+        return '<tr>'
+          + '<td>' + escapeHtml(row.date) + '<div class="md-body-s md-on-surface-variant">'
+          + escapeHtml(row.startTime) + ' – ' + escapeHtml(row.endTime) + '</div></td>'
+          + '<td>' + escapeHtml(row.name) + '</td>'
+          + '<td class="md-num">' + escapeHtml(row.duration) + '</td>'
+          + '<td class="md-num">' + numberFmt(row.energyKwh, 2) + ' kWh</td>'
+          + '<td class="md-num"><button type="button" class="md-btn md-btn--text" data-curve="'
+          + escapeHtml(encodeURIComponent(row.id)) + '" data-title="' + escapeHtml(row.date + ', ' + row.startTime)
+          + '">Ladekurve</button></td></tr>';
+      }).join('');
+  }
+
+  function openCurve(id, title) {
+    var dialog = $('curve-dialog');
+    $('curve-title').textContent = 'Ladekurve ' + title;
+    var box = $('curve-chart');
+    box.innerHTML = '<div class="md-progress"><div class="md-progress__bar"></div></div>';
+    if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
+
+    fetch('/api/sessions/' + id + '/curve', { headers: { Accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (curve) { renderCurve(box, curve); })
+      .catch(function (error) {
+        box.innerHTML = '<div class="md-banner md-banner--error">Ladekurve konnte nicht geladen werden: '
+          + escapeHtml(error.message) + '</div>';
+      });
+  }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-curve]');
+    if (button) openCurve(button.getAttribute('data-curve'), button.getAttribute('data-title') || '');
+    if (event.target.closest && event.target.closest('#curve-close')) $('curve-dialog').close();
+  });
 
   /* -------------------------------------------------------------------- Init */
 

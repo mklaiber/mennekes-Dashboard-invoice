@@ -8,7 +8,7 @@
 # =============================================================================
 
 name: Mennekes Wallbox Connector
-version: "1.3.2"
+version: "1.4.0"
 slug: mennekes_connector
 description: >-
   Liest die Ladedaten einer MENNEKES Wallbox im Heimnetz aus und übermittelt sie

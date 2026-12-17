@@ -185,6 +185,11 @@
         </div>
       </div>
 
+      <div class="md-card" style="margin-bottom:16px">
+        <div class="md-metric__label" style="margin-bottom:8px">Energie je Tag (kWh)</div>
+        <div id="daily-chart"></div>
+      </div>
+
       <div class="md-card md-card--flush">
         <div class="md-table-wrap">
           <table class="md-table">
@@ -200,6 +205,25 @@
               </tr>
             </thead>
             <tbody id="report-rows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <h3 class="md-title-m" style="margin:24px 0 8px">Ladevorgänge</h3>
+      <div class="md-card md-card--flush">
+        <div class="md-table-wrap">
+          <table class="md-table">
+            <caption class="sr-only">Einzelne Ladevorgänge des gewählten Monats</caption>
+            <thead>
+              <tr>
+                <th scope="col">Zeit</th>
+                <th scope="col">Ladekarte</th>
+                <th scope="col" class="md-num">Dauer</th>
+                <th scope="col" class="md-num">Energie</th>
+                <th scope="col" class="md-num"><span class="sr-only">Ladekurve</span></th>
+              </tr>
+            </thead>
+            <tbody id="session-rows"></tbody>
           </table>
         </div>
       </div>
@@ -267,6 +291,16 @@
     Arbeitspreis <%= settings.billing.pricePerKwh.toFixed(4).replace('.', ',') %> <%= settings.billing.currency %>/kWh
   </p>
 </footer>
+
+<dialog id="curve-dialog" class="md-dialog">
+  <div class="md-dialog__panel" style="min-width:min(760px,92vw)">
+    <h2 class="md-dialog__title" id="curve-title">Ladekurve</h2>
+    <div id="curve-chart"></div>
+    <div class="md-dialog__actions">
+      <button type="button" id="curve-close" class="md-btn md-btn--text">Schließen</button>
+    </div>
+  </div>
+</dialog>
 
 <script id="bootstrap-data" type="application/json" nonce="<%= cspNonce %>">
   <%- JSON.stringify({

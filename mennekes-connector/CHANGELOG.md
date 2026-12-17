@@ -1,5 +1,13 @@
 # Änderungsverlauf
 
+## 1.4.0
+
+- Neue Home-Assistant-Sensoren: Energie, Erstattung und Anzahl der Ladevorgänge
+  im laufenden Monat, Energie und Erstattung des Vormonats, der zuletzt
+  abgeschlossene Ladevorgang (Energie, Erstattung, Dauer, Ende, Ladekarte) und
+  „Unbekannte Karte“. Das Online-Tool ab dieser Version liefert die Werte mit;
+  ein älteres zeigt sie als „nicht verfügbar“. Es gibt keinen neuen Zugang.
+
 ## 1.3.2
 
 - Fehler behoben: Wechselte die Wallbox mitten in einer Ladung den Zustand
