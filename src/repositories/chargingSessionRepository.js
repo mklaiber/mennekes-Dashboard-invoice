@@ -13,6 +13,9 @@ const { db, now, transaction } = require('../db');
 const logger = require('../utils/logger');
 const fleet = require('./fleetRepository');
 
+/** Beginn-Abstand, bis zu dem zwei Meldungen derselben Karte als ein Vorgang gelten. */
+const TWIN_WINDOW_SECONDS = 60;
+
 /** Wandelt eine Datenbankzeile in das Format, das die Abrechnung erwartet. */
 function toSession(row) {
   return {
@@ -116,26 +119,65 @@ function upsertMany(sessions, options = {}) {
                              THEN excluded.employee_name ELSE charging_sessions.employee_name END
     `);
 
+    // Derselbe Vorgang unter anderer ID: Beginn hoechstens TWIN_WINDOW_SECONDS
+    // auseinander, gleiche Karte (siehe Migration 6).
+    const findTwin = db().prepare(`
+      SELECT id, start_at AS startAt, end_at AS endAt, duration_seconds AS durationSeconds,
+             energy_kwh AS energyKwh, meter_start_kwh AS meterStartKwh, meter_end_kwh AS meterEndKwh
+        FROM charging_sessions
+       WHERE rfid = ? AND id != ?
+         AND abs(julianday(start_at) - julianday(?)) * 86400 <= ?
+       ORDER BY start_at, id LIMIT 1
+    `);
+
     transaction(() => {
       const timestamp = now();
       for (const session of valid) {
-        if (exists.get(session.id)) updated += 1;
-        else inserted += 1;
-
         const rfid = String(session.rfid || 'unbekannt');
         const attribution = fleet.resolveAttribution(rfid);
 
+        let id = String(session.id);
+        let startAt = new Date(session.start).toISOString();
+        let endAt = session.end ? new Date(session.end).toISOString() : null;
+        let durationSeconds = Math.max(0, Math.round(Number(session.durationSeconds) || 0));
+        let energyKwh = Number(session.energyKwh);
+        let meterStartKwh = session.meterStartKwh ?? null;
+        let meterEndKwh = session.meterEndKwh ?? null;
+
+        // Wechselt die Wallbox mitten in einer Ladung den Zustand, meldet der
+        // Connector denselben Vorgang noch einmal (gleicher Beginn, andere ID,
+        // kumulierte Energie). Dann wird der vorhandene fortgeschrieben statt
+        // ein zweiter angelegt - sonst zaehlt die Abrechnung die Energie mehrfach.
+        const twin = findTwin.get(rfid, id, startAt, TWIN_WINDOW_SECONDS);
+        if (twin) {
+          id = twin.id;
+          if (twin.startAt < startAt) startAt = twin.startAt;
+          if (twin.endAt && (!endAt || twin.endAt > endAt)) endAt = twin.endAt;
+          durationSeconds = Math.max(durationSeconds, twin.durationSeconds || 0);
+          energyKwh = Math.max(energyKwh, twin.energyKwh || 0);
+          if (twin.meterStartKwh !== null && (meterStartKwh === null || twin.meterStartKwh < meterStartKwh)) {
+            meterStartKwh = twin.meterStartKwh;
+          }
+          if (twin.meterEndKwh !== null && (meterEndKwh === null || twin.meterEndKwh > meterEndKwh)) {
+            meterEndKwh = twin.meterEndKwh;
+          }
+          logger.info(`Vorgang ${session.id} gehoert zu ${twin.id} (gleicher Beginn), zusammengefuehrt.`);
+        }
+
+        if (exists.get(id)) updated += 1;
+        else inserted += 1;
+
         upsert.run({
           ...attribution,
-          id: String(session.id),
-          startAt: new Date(session.start).toISOString(),
-          endAt: session.end ? new Date(session.end).toISOString() : null,
-          durationSeconds: Math.max(0, Math.round(Number(session.durationSeconds) || 0)),
-          energyKwh: Number(session.energyKwh),
+          id,
+          startAt,
+          endAt,
+          durationSeconds,
+          energyKwh,
           rfid,
           rfidRaw: String(session.rfidRaw || ''),
-          meterStartKwh: session.meterStartKwh ?? null,
-          meterEndKwh: session.meterEndKwh ?? null,
+          meterStartKwh,
+          meterEndKwh,
           source,
           receivedAt: timestamp,
           payload: session.payload ? JSON.stringify(session.payload).slice(0, 4000) : '',
