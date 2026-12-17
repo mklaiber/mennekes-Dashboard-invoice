@@ -185,6 +185,19 @@ Angelegte Entitäten:
 | Aktive Ladekarte | Sensor | Name oder RFID der aktuell verwendeten Karte |
 | RFID | Sensor (diagnostisch) | rohe RFID-Kennung |
 | Letzte Aktualisierung | Sensor (diagnostisch) | Zeitstempel des letzten Live-Werts |
+| Unbekannte Karte | Binärsensor (diagnostisch) | `an`, wenn mit einer Karte geladen wird, die keinem Fahrzeug zugeordnet ist |
+| Energie (Monat) | Sensor (kWh) | Summe des laufenden Monats, ab Version 1.4.0 |
+| Erstattung (Monat) | Sensor (EUR) | abrechenbarer Betrag des laufenden Monats |
+| Ladevorgänge (Monat) | Sensor | Anzahl im laufenden Monat |
+| Energie / Erstattung (Vormonat) | Sensor (kWh / EUR) | Werte des Vormonats |
+| Letzter Vorgang: Energie, Erstattung, Dauer, Ende, Ladekarte | Sensoren | der zuletzt abgeschlossene Ladevorgang |
+
+Die Monats- und Vorgangswerte berechnet das Online-Tool und liefert sie in
+der ohnehin token-geschützten Antwort auf den Live-Zustand an den Connector;
+dafür gibt es keinen zusätzlichen Zugang. „Energie (Monat)“ beginnt jeden Monat
+bei 0 (Zählerart `total_increasing`), das Energie-Dashboard von Home Assistant
+kommt damit zurecht. Der Zählerstand bleibt die Grundlage für das
+Energie-Dashboard.
 
 Die Sensoren zeigen genau den Zustand, den auch das Online-Tool erhält – der
 Connector wertet die Wallbox-Rohdaten dafür nicht zusätzlich selbst aus.

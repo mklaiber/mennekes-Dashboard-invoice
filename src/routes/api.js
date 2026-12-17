@@ -19,6 +19,8 @@ const audit = require('../repositories/auditRepository');
 const { buildReportForMonth, runMonthlyReport, listGeneratedFiles } = require('../services/reportService');
 const { enrichWithIdentity } = require('../services/liveFeed');
 const sessionSource = require('../services/sessionSource');
+const chargingSessions = require('../repositories/chargingSessionRepository');
+const powerSamples = require('../repositories/powerSampleRepository');
 const { previousMonth } = require('../utils/dates');
 
 /**
@@ -115,6 +117,37 @@ function createApiRouter({ liveFeed, mennekesClient }) {
     const { year, month } = parsePeriod(req.query);
     const report = await buildReportForMonth({ year, month, client: mennekesClient });
     res.json(report);
+  }));
+
+  /**
+   * GET /api/sessions/:id/curve - Ladekurve eines Vorgangs.
+   * Punkte als Sekunden seit Beginn und Leistung in kW. Leer, wenn fuer den
+   * Zeitraum keine Messwerte vorliegen (aeltere Vorgaenge).
+   */
+  router.get('/sessions/:id/curve', asyncHandler(async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!id || id.length > 200) throw badRequest('Ungültige Vorgangs-ID.');
+
+    const session = chargingSessions.findById(id);
+    if (!session) {
+      throw Object.assign(new Error('Ladevorgang nicht gefunden.'), { status: 404, code: 'not_found' });
+    }
+
+    const startMs = session.start.getTime();
+    // Ohne Ende (laufender Vorgang) bis jetzt; sonst eine Minute Puffer.
+    const endMs = (session.end ? session.end.getTime() : Date.now()) + 60 * 1000;
+    const samples = powerSamples.range(new Date(startMs - 60 * 1000), new Date(endMs));
+
+    res.json({
+      id: session.id,
+      start: session.start.toISOString(),
+      end: session.end ? session.end.toISOString() : null,
+      energyKwh: session.energyKwh,
+      points: samples.map((sample) => ({
+        t: Math.max(0, Math.round((new Date(sample.ts).getTime() - startMs) / 1000)),
+        kw: sample.powerKw,
+      })),
+    });
   }));
 
   /**

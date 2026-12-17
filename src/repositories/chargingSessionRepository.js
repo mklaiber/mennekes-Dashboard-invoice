@@ -235,6 +235,16 @@ function findInRange(from, to) {
   `).all(new Date(from).toISOString(), new Date(to).toISOString()).map(toSession);
 }
 
+/**
+ * Ein Vorgang nach ID.
+ * @param {string} id
+ * @returns {object|null} im Format der Abrechnung
+ */
+function findById(id) {
+  const row = db().prepare(`SELECT ${SELECT_COLUMNS} FROM charging_sessions WHERE id = ?`).get(String(id));
+  return row ? toSession(row) : null;
+}
+
 /** @returns {number} Gesamtzahl gespeicherter Vorgänge */
 function count() {
   return db().prepare('SELECT COUNT(*) AS n FROM charging_sessions').get().n;
@@ -270,4 +280,4 @@ function pruneOlderThan(months = 36) {
   return info.changes;
 }
 
-module.exports = { upsertMany, findInRange, count, stats, pruneOlderThan, validate };
+module.exports = { upsertMany, findInRange, findById, count, stats, pruneOlderThan, validate };

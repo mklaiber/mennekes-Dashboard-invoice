@@ -461,7 +461,28 @@ const MIGRATIONS = [
       DROP TABLE cs_grp;
     `,
   },
+  {
+    version: 7,
+    name: 'power-samples',
+    up: `
+      -- =====================================================================
+      --  Messwerte fuer Ladekurven
+      --
+      --  Waehrend einer Ladung wird die Leistung etwa alle 30 s abgelegt
+      --  (siehe powerSampleRepository). Ein Ladevorgang selbst kennt nur
+      --  Beginn, Ende und Summe; der Verlauf dazwischen kommt aus dieser
+      --  Tabelle und wird ueber den Zeitraum des Vorgangs zugeordnet.
+      -- =====================================================================
+      CREATE TABLE power_samples (
+        ts         TEXT PRIMARY KEY,
+        power_kw   REAL NOT NULL,
+        current_a  REAL,
+        energy_kwh REAL
+      );
+    `,
+  },
 ];
+
 
 
 
