@@ -32,6 +32,9 @@
 const ModbusRTU = require('modbus-serial');
 const logger = require('./logger');
 
+/** Beginn-Abstand, bis zu dem ein neuer Vorgang als Fortsetzung des letzten gilt. */
+const SAME_SESSION_MS = 60 * 1000;
+
 const REG = {
   CHARGE_POINT_MODEL: 142,
   CHARGE_POINT_STATE: 122,
@@ -74,6 +77,8 @@ class WallboxModbus {
     this.session = null;
     /** Seit dem letzten getSessions()-Aufruf abgeschlossene Ladevorgänge. */
     this.completedSessions = [];
+    /** @type {{startedAt: Date, uid: string|null}|null} */
+    this.lastFinished = null;
   }
 
   async #ensureConnected() {
@@ -184,9 +189,18 @@ class WallboxModbus {
     const charging = status === 'C' || status === 'D';
 
     if (charging && !this.session) {
-      const startedAt = Number.isFinite(reading.chargingDurationS)
+      let startedAt = Number.isFinite(reading.chargingDurationS)
         ? new Date(Date.now() - reading.chargingDurationS * 1000)
         : new Date();
+      // Wechselt der Zustand mitten in einer Ladung (Auto pausiert und laedt
+      // wieder an), laeuft das Sitzungsregister der Wallbox weiter: Beginn und
+      // Energie sind kumuliert. Liegt der errechnete Beginn beim Beginn des
+      // zuletzt abgeschlossenen Vorgangs, ist es derselbe Vorgang - mit
+      // demselben Beginn und damit derselben ID, statt einer zweiten Meldung.
+      const last = this.lastFinished;
+      if (last && reading.uid === last.uid && Math.abs(startedAt.getTime() - last.startedAt.getTime()) <= SAME_SESSION_MS) {
+        startedAt = last.startedAt;
+      }
       this.session = {
         startedAt, uid: reading.uid, lastEnergyWh: reading.chargedEnergyWh, lastDurationS: reading.chargingDurationS,
       };
@@ -213,6 +227,7 @@ class WallboxModbus {
     const durationS = session.lastDurationS ?? Math.round((Date.now() - session.startedAt.getTime()) / 1000);
     const stopMs = session.startedAt.getTime() + durationS * 1000;
 
+    this.lastFinished = { startedAt: session.startedAt, uid: session.uid };
     this.completedSessions.push({
       Start: Math.floor(session.startedAt.getTime() / 1000),
       Stop: Math.floor(stopMs / 1000),

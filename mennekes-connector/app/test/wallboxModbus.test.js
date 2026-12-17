@@ -153,6 +153,32 @@ describe('WallboxModbus Sitzungs-Rekonstruktion', () => {
     assert.deepStrictEqual(await wallbox.getSessions(new Date(0)), []);
   });
 
+  test('Zustandswechsel mitten in einer Ladung ergibt denselben Beginn und damit dieselbe ID', async () => {
+    let state = 3;
+    let duration = 1800;
+    const modbus = fakeModbus(baseRegisters({
+      [REG.CHARGE_POINT_STATE]: () => [state],
+      [REG.CHARGED_ENERGY]: u32ToRegisters(5000),
+      [REG.CHARGING_DURATION]: () => u32ToRegisters(duration),
+      [REG.USER_ID]: stringToRegisters('04A1B2C3', 10),
+    }));
+    const wallbox = new WallboxModbus({ baseUrl: 'http://x' }, modbus);
+
+    await wallbox.getStatus(); // lädt
+    state = 1;
+    await wallbox.getStatus(); // pausiert: erster Vorgang
+    state = 3;
+    duration = 1803; // Sitzungsregister läuft weiter, Beginn bleibt derselbe
+    await wallbox.getStatus(); // lädt wieder
+    state = 1;
+    await wallbox.getStatus(); // zweiter Vorgang
+
+    const sessions = await wallbox.getSessions(new Date(0));
+    assert.strictEqual(sessions.length, 2);
+    assert.strictEqual(sessions[0].Start, sessions[1].Start, 'gleicher Beginn = gleiche ID beim Server');
+    assert.strictEqual(sessions[0].Uid, sessions[1].Uid);
+  });
+
   test('meldet keinen Vorgang, wenn verbunden, aber nie geladen wurde', async () => {
     const modbus = fakeModbus(baseRegisters({ [REG.CHARGE_POINT_STATE]: [2] }));
     const wallbox = new WallboxModbus({ baseUrl: 'http://x' }, modbus);

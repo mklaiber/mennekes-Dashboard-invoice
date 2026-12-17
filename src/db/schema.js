@@ -401,7 +401,68 @@ const MIGRATIONS = [
       ALTER TABLE rfid_mappings ADD COLUMN kind TEXT CHECK (kind IS NULL OR kind IN ('card', 'free'));
     `,
   },
+  {
+    version: 6,
+    name: 'merge-duplicate-sessions',
+    up: `
+      -- =====================================================================
+      --  Doppelte Ladevorgaenge zusammenfuehren
+      --
+      --  Der Connector baut Vorgaenge aus Zustandswechseln der Wallbox (Modbus).
+      --  Wechselt der Zustand mitten in einer Ladung (z. B. Auto pausiert und
+      --  laedt wieder an), schickte er denselben Vorgang mehrfach: gleicher
+      --  Beginn (Startzeit = jetzt - Sitzungsdauer, nur um Sekunden versetzt),
+      --  aber eine andere ID. Die Energie ist der kumulierte Zaehler der Sitzung,
+      --  die Abrechnung zaehlte sie also mehrfach.
+      --
+      --  Vorgaenge derselben Karte, deren Beginn hoechstens 60 s auseinander
+      --  liegt, sind ein Vorgang. Behalten wird die Zeile mit dem spaetesten
+      --  Ende (samt Zuordnung); Beginn = frueheste, Ende/Dauer/Energie = groesste
+      --  Werte der Gruppe.
+      -- =====================================================================
+      CREATE TEMP TABLE cs_grp AS
+      WITH ordered AS (
+        SELECT id, rfid, start_at,
+               julianday(start_at) AS j,
+               LAG(julianday(start_at)) OVER (PARTITION BY rfid ORDER BY start_at, id) AS pj
+          FROM charging_sessions
+      )
+      SELECT id, rfid,
+             SUM(CASE WHEN pj IS NULL OR (j - pj) * 86400 > 60 THEN 1 ELSE 0 END)
+               OVER (PARTITION BY rfid ORDER BY start_at, id) AS grp
+        FROM ordered;
+
+      CREATE TEMP TABLE cs_merge AS
+      SELECT g.rfid AS rfid, g.grp AS grp,
+             (SELECT s2.id FROM charging_sessions s2 JOIN cs_grp g2 ON g2.id = s2.id
+               WHERE g2.rfid = g.rfid AND g2.grp = g.grp
+               ORDER BY s2.end_at DESC, s2.energy_kwh DESC, s2.id LIMIT 1) AS keep_id,
+             MIN(s.start_at) AS start_at, MAX(s.end_at) AS end_at,
+             MAX(s.duration_seconds) AS duration_seconds, MAX(s.energy_kwh) AS energy_kwh,
+             MIN(s.meter_start_kwh) AS meter_start_kwh, MAX(s.meter_end_kwh) AS meter_end_kwh
+        FROM cs_grp g JOIN charging_sessions s ON s.id = g.id
+       GROUP BY g.rfid, g.grp
+      HAVING COUNT(*) > 1;
+
+      DELETE FROM charging_sessions
+       WHERE id IN (SELECT g.id FROM cs_grp g JOIN cs_merge m ON m.rfid = g.rfid AND m.grp = g.grp)
+         AND id NOT IN (SELECT keep_id FROM cs_merge);
+
+      UPDATE charging_sessions SET
+        start_at         = (SELECT m.start_at         FROM cs_merge m WHERE m.keep_id = charging_sessions.id),
+        end_at           = (SELECT m.end_at           FROM cs_merge m WHERE m.keep_id = charging_sessions.id),
+        duration_seconds = (SELECT m.duration_seconds FROM cs_merge m WHERE m.keep_id = charging_sessions.id),
+        energy_kwh       = (SELECT m.energy_kwh       FROM cs_merge m WHERE m.keep_id = charging_sessions.id),
+        meter_start_kwh  = (SELECT m.meter_start_kwh  FROM cs_merge m WHERE m.keep_id = charging_sessions.id),
+        meter_end_kwh    = (SELECT m.meter_end_kwh    FROM cs_merge m WHERE m.keep_id = charging_sessions.id)
+       WHERE id IN (SELECT keep_id FROM cs_merge);
+
+      DROP TABLE cs_merge;
+      DROP TABLE cs_grp;
+    `,
+  },
 ];
+
 
 
 

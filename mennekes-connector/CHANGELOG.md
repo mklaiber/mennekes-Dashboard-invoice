@@ -1,5 +1,14 @@
 # Änderungsverlauf
 
+## 1.3.2
+
+- Fehler behoben: Wechselte die Wallbox mitten in einer Ladung den Zustand
+  (Auto pausiert und lädt wieder an), meldete der Connector denselben Vorgang
+  mehrfach unter verschiedenen Startzeiten. Die Energie ist der kumulierte
+  Wert der Sitzung, die Abrechnung zählte sie dadurch mehrfach. Ein neuer
+  Vorgang mit demselben Beginn und derselben Karte gilt jetzt als Fortsetzung
+  und wird mit demselben Beginn gemeldet.
+
 ## 1.3.1
 
 - Fehler behoben: Die Karten-UID (Modbus-Register 720) wurde nur gelesen, wenn
